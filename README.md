@@ -1,4 +1,4 @@
-# AgriSphere FairMarket - Backend
+# CropLink _ AgriSphere FairMarket - Backend
 
 AI-powered fair-price market access and demand intelligence for smallholder farmers (Bangladesh first).
 One FastAPI service backed by MongoDB. The **decision engine** (`POST /decision/net-profit`) is the core:

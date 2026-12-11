@@ -1,0 +1,89 @@
+{
+  "data_source": "web_photos_small",
+  "trained_on": {
+    "tomato": {
+      "A": 27,
+      "C": 28,
+      "_review": 13
+    },
+    "potato": {
+      "A": 41,
+      "C": 20,
+      "_review": 0
+    },
+    "brinjal": {
+      "A": 55,
+      "C": 15,
+      "_review": 0
+    }
+  },
+  "thresholds": {
+    "C_if_pA_le": 0.4,
+    "A_if_pA_ge": 0.762
+  },
+  "per_crop": {
+    "tomato": {
+      "auc_A_vs_C": 0.946,
+      "auc_border_only_shortcut_check": 0.966,
+      "confusion_true_vs_predicted": {
+        "A": {
+          "A": 17,
+          "B": 10,
+          "C": 0
+        },
+        "C": {
+          "A": 2,
+          "B": 9,
+          "C": 17
+        }
+      }
+    },
+    "potato": {
+      "auc_A_vs_C": 0.818,
+      "auc_border_only_shortcut_check": 0.66,
+      "confusion_true_vs_predicted": {
+        "A": {
+          "A": 15,
+          "B": 26,
+          "C": 0
+        },
+        "C": {
+          "A": 0,
+          "B": 14,
+          "C": 6
+        }
+      }
+    },
+    "brinjal": {
+      "auc_A_vs_C": 0.845,
+      "auc_border_only_shortcut_check": 0.692,
+      "confusion_true_vs_predicted": {
+        "A": {
+          "A": 42,
+          "B": 9,
+          "C": 4
+        },
+        "C": {
+          "A": 2,
+          "B": 6,
+          "C": 7
+        }
+      }
+    }
+  },
+  "crop_gate_accuracy_cv": 0.935,
+  "tomato_non_red_review_set_predicted": {
+    "A": 2,
+    "B": 10,
+    "C": 1
+  },
+  "versions": {
+    "scikit-learn": "1.9.1",
+    "numpy": "2.5.4"
+  },
+  "warnings": [
+    "Small web-photo dataset; accuracy on real phone photos is unmeasured.",
+    "Photo background differs between A and C (shortcut risk): see auc_border_only_shortcut_check.",
+    "B = intermediate band (neither clearly A nor clearly C); no real B photos were available."
+  ]
+}

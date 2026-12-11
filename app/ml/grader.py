@@ -20,6 +20,7 @@ Image.MAX_IMAGE_PIXELS = 10_000_000  # Safe cap (10 MP) to prevent decompression
 
 from ..config import settings
 from ..i18n import t
+from .crop_grader import CropGrader
 
 GRADES = ["A", "B", "C"]
 LOW_CONFIDENCE = 0.60
@@ -238,9 +239,31 @@ class Grader:
         saved_sklearn = self.metrics.get("versions", {}).get("scikit-learn")
         if saved_sklearn and saved_sklearn != sklearn.__version__:
             raise RuntimeError(f"Grader scikit-learn version mismatch: model was trained on {saved_sklearn}, current is {sklearn.__version__}")
+        # Crop-specific photo grader (tomato/potato/brinjal) trained on real photos; generic model stays as fallback.
+        self.crop_grader, self.crop_grader_error = None, None
+        try:
+            self.crop_grader = CropGrader(settings.MODELS_DIR)
+        except Exception as e:  # missing file or sklearn mismatch -> fall back to generic model, never crash
+            self.crop_grader_error = str(e)
 
     def grade_bytes(self, data: bytes, crop: Optional[str] = "tomato"):
         img, issues = safe_open_image(data, return_issues=True)
+        cg = self.crop_grader
+        if cg is not None and cg.supports(crop):
+            r = cg.grade(img, crop)
+            if r["wrong_crop"]:
+                issues.append(t("grade.wrong_crop"))
+            return {
+                "crop": crop,
+                "grade": r["grade"],
+                "confidence": r["confidence"],
+                "probabilities": r["probabilities"],
+                "visible_defect_pct": compute_defect_pct(img),
+                "needs_manual_review": bool(r["wrong_crop"]) or r["confidence"] < 0.5 or bool(issues),
+                "image_issues": issues,
+                "model_note": t("grade.note_crop"),
+                "model_data_source": cg.metrics.get("data_source", "web_photos_small"),
+            }
         f = np.array([image_features(img)])
         proba = self.clf.predict_proba(f)[0]
         idx = int(np.argmax(proba))

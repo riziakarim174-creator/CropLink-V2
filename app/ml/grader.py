@@ -251,15 +251,20 @@ class Grader:
         cg = self.crop_grader
         if cg is not None and cg.supports(crop):
             r = cg.grade(img, crop)
-            if r["wrong_crop"]:
+            if r["status"] == "crop_mismatch":
+                issues.append(t("grade.crop_mismatch"))
+            elif r["status"] == "unknown_object":
                 issues.append(t("grade.wrong_crop"))
             return {
-                "crop": crop,
+                "crop": r["crop"],
+                "selected_crop": crop,
+                "crop_status": r["status"],
+                "detected_crop": r["detected_crop"],
                 "grade": r["grade"],
                 "confidence": r["confidence"],
                 "probabilities": r["probabilities"],
                 "visible_defect_pct": compute_defect_pct(img),
-                "needs_manual_review": bool(r["wrong_crop"]) or r["confidence"] < 0.5 or bool(issues),
+                "needs_manual_review": r["status"] != "ok" or r["confidence"] < 0.5 or bool(issues),
                 "image_issues": issues,
                 "model_note": t("grade.note_crop"),
                 "model_data_source": cg.metrics.get("data_source", "web_photos_small"),

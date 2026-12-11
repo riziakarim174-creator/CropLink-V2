@@ -255,21 +255,27 @@ class CropGrader:
     def supports(self, crop):
         return crop in CROPS
 
+    def _unknown(self, crop, V):
+        pf = self.profiles.get(crop)
+        return bool(pf and float(np.median(pf[0].dist(V))) > pf[1])      # does not look like this crop at all
+
     def grade(self, img, crop):
+        """status: ok | crop_mismatch (photo is another known crop -> graded as that crop) | unknown_object (-> C)."""
         im = _img(img)
-        blank = float(np.array(im.convert("L"), float).std()) / 255 < 0.04        # plain/empty photo, nothing to grade
         V = views_for(im)[:3]
+        blank = float(np.array(im.convert("L"), float).std()) / 255 < 0.04        # plain/empty photo, nothing to grade
         gp = self.gate.predict_proba(V).mean(0)
         gi = int(np.argmax(gp))
-        wrong = CROPS[gi] != crop and float(gp[gi]) >= 0.70
-        pf = self.profiles.get(crop)
-        unknown = bool(pf and float(np.median(pf[0].dist(V))) > pf[1])      # does not look like this crop at all
-        wrong = wrong or unknown or blank
-        pA = float(self.model.predict_proba(np.hstack([V, _onehot(crop, 3)]))[:, 1].mean())
-        g = "C" if wrong else _grade(pA, self.lo, self.hi)
-        b = max(0.0, 1 - abs(2 * pA - 1))
-        raw = {"A": pA, "B": b, "C": 1 - pA}
+        detected, status, used = CROPS[gi], "ok", crop
+        if detected != crop and float(gp[gi]) >= 0.70:
+            status, used = "crop_mismatch", detected
+        if blank or self._unknown(used, V):
+            return {"grade": "C", "confidence": 0.0, "probabilities": {"A": 0.0, "B": 0.0, "C": 1.0}, "crop": crop,
+                    "status": "unknown_object", "detected_crop": None}
+        pA = float(self.model.predict_proba(np.hstack([V, _onehot(used, 3)]))[:, 1].mean())
+        g = _grade(pA, self.lo, self.hi)
+        raw = {"A": pA, "B": max(0.0, 1 - abs(2 * pA - 1)), "C": 1 - pA}
         tot = sum(raw.values()) or 1.0
         probs = {k: round(v / tot, 3) for k, v in raw.items()}
-        return {"grade": g, "pA": round(pA, 3), "probabilities": probs, "confidence": probs[g] if not wrong else round(float(gp[gi]), 3),
-                "wrong_crop": (CROPS[gi] if CROPS[gi] != crop else "other") if wrong else None}
+        return {"grade": g, "confidence": probs[g], "probabilities": probs, "crop": used, "status": status,
+                "detected_crop": detected if float(gp[gi]) >= 0.70 else None}

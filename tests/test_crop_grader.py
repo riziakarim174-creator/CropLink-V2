@@ -38,3 +38,16 @@ def test_blank_and_unrelated_photos_are_flagged():
     for crop in ("tomato", "potato", "brinjal"):
         r = g.grade_bytes(jpeg((120, 120, 120), bg=(120, 120, 120)), crop)
         assert r["grade"] == "C" and r["needs_manual_review"] and r["image_issues"]
+
+
+def test_crop_mismatch_and_unknown_flags():
+    import glob
+    from app.ml.grader import Grader as G
+    g = G()
+    f = sorted(glob.glob("data/images/potato/A/*.jpg"))
+    if not f:
+        pytest.skip("training photos not present")
+    ok = [g.grade_bytes(open(x, "rb").read(), "tomato") for x in f[:15]]
+    assert sum(r["crop_status"] == "crop_mismatch" and r["crop"] == "potato" for r in ok) >= 8   # detected as potato
+    r = g.grade_bytes(jpeg((120, 120, 120), bg=(120, 120, 120)), "tomato")
+    assert r["crop_status"] == "unknown_object" and r["grade"] == "C"

@@ -142,7 +142,8 @@ export default function GradingScreen() {
               confidence: batchObj.grade_confidence ?? gradingObj.confidence ?? null,
               model_data_source: gradingObj.model_data_source,
               needs_manual_review: gradingObj.needs_manual_review ?? false,
-              crop: selectedCrop,
+              image_issues: gradingObj.image_issues || [],
+              crop: gradingObj.crop || batchObj.crop || selectedCrop,
             });
             const batchId = batchObj.id || bp.batch_id;
             const pass = batchId ? await api.getBatchPassport(batchId).catch(() => batchObj) : batchObj;
@@ -161,7 +162,7 @@ export default function GradingScreen() {
         res = await api.gradePhotoOnly(asset.uri, selectedCrop);
       }
       if (res) {
-        setGradeResult({ ...res, crop: selectedCrop });
+        setGradeResult({ ...res, crop: res.crop || selectedCrop });
       }
     } catch (err) {
       const errMsg = err.message || (lang === 'bn' ? 'ছবি বিশ্লেষণ করা সম্ভব হয়নি।' : 'Failed to analyze photo.');
@@ -356,6 +357,12 @@ export default function GradingScreen() {
                 </Text>
               </View>
             </View>
+
+            {(gradeResult.image_issues || []).length > 0 && (
+              <Text style={{ color: '#F59E0B', fontSize: 13, marginTop: 10 }}>
+                {gradeResult.image_issues.join('\n')}
+              </Text>
+            )}
 
             <Text style={{ color: COLORS.textSecondary || '#9CA3AF', fontSize: 12, marginTop: 10 }}>
               {lang === 'bn'

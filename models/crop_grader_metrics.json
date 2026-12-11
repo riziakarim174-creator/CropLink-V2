@@ -77,6 +77,23 @@
     "B": 10,
     "C": 1
   },
+  "novelty_check": {
+    "tomato": {
+      "own_crop_photos_accepted_cv": 0.95,
+      "other_crop_photos_rejected": 0.56,
+      "unrelated_photos_rejected": 1.0
+    },
+    "potato": {
+      "own_crop_photos_accepted_cv": 0.95,
+      "other_crop_photos_rejected": 0.621,
+      "unrelated_photos_rejected": 0.2
+    },
+    "brinjal": {
+      "own_crop_photos_accepted_cv": 0.95,
+      "other_crop_photos_rejected": 0.718,
+      "unrelated_photos_rejected": 0.933
+    }
+  },
   "versions": {
     "scikit-learn": "1.9.1",
     "numpy": "2.5.4"

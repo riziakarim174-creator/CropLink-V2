@@ -26,3 +26,15 @@ def test_supported_crops_use_crop_model():
 def test_unsupported_crop_falls_back_to_generic_model():
     r = Grader().grade_bytes(jpeg((220, 220, 220)), "onion")
     assert r["model_data_source"] != "web_photos_small"
+
+
+def test_health_reports_crop_grader(client):
+    j = client.get("/health").json()
+    assert "crop_grader" in j and j["crop_grader"]["loaded"] is True and j["crop_grader"]["error"] is None
+
+
+def test_blank_and_unrelated_photos_are_flagged():
+    g = Grader()
+    for crop in ("tomato", "potato", "brinjal"):
+        r = g.grade_bytes(jpeg((120, 120, 120), bg=(120, 120, 120)), crop)
+        assert r["grade"] == "C" and r["needs_manual_review"] and r["image_issues"]

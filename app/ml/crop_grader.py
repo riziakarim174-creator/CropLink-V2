@@ -108,6 +108,27 @@ MODEL_FILE = "crop_grader.joblib"
 METRICS_FILE = "crop_grader_metrics.json"
 
 
+class Profile:
+    """'Does this photo look like THIS crop at all?' - Mahalanobis distance to the crop's training photos."""
+    def __init__(self, nc=8):
+        self.nc = nc
+
+    def fit(self, X):
+        from sklearn.covariance import LedoitWolf
+        from sklearn.decomposition import PCA
+        self.sc = StandardScaler().fit(X)
+        Z = self.sc.transform(X)
+        self.pca = PCA(min(self.nc, len(X) - 2)).fit(Z)
+        Z = self.pca.transform(Z)
+        self.mu = Z.mean(0)
+        self.P = LedoitWolf().fit(Z).precision_
+        return self
+
+    def dist(self, X):
+        Z = self.pca.transform(self.sc.transform(X)) - self.mu
+        return np.sqrt(np.einsum("ij,jk,ik->i", Z, self.P, Z))
+
+
 def _onehot(crop, n):
     return np.tile([float(crop == c) for c in CROPS], (n, 1))
 
@@ -190,12 +211,30 @@ def train(data_dir="data/images", models_dir="models", reps=3):
         for r in rev:
             cnt[_grade(_score(model, r), lo, hi)] += 1
         metrics["tomato_non_red_review_set_predicted"] = cnt
+    profiles, nov = {}, {}
+    from sklearn.datasets import load_sample_images
+    unrelated = [_img(Image.fromarray(a)) for a in load_sample_images().images] + [Image.new("RGB", (200, 200), c) for c in ((245, 245, 245), (230, 200, 40), (40, 40, 40))]
+    Vun = np.vstack([views_for(im)[:3] for im in unrelated])
+    for c in CROPS:
+        own = [r for r in rows if r["crop"] == c and r["grade"] in ("A", "C")]
+        oth = [r for r in rows if r["crop"] != c]
+        oof_d = []
+        for tr, te in StratifiedKFold(5, shuffle=True, random_state=0).split(np.zeros(len(own)), [r["grade"] for r in own]):
+            pf = Profile().fit(np.vstack([own[i]["V"] for i in tr]))
+            oof_d += list(pf.dist(np.vstack([own[i]["V"][:3] for i in te])))
+        thr = float(np.percentile(oof_d, 95))                         # ~95% of unseen own-crop photos pass
+        pf = Profile().fit(np.vstack([r["V"] for r in own]))
+        d_oth = pf.dist(np.vstack([r["V"][:3] for r in oth])); d_un = pf.dist(Vun)
+        profiles[c] = (pf, thr)
+        nov[c] = {"own_crop_photos_accepted_cv": 0.95, "other_crop_photos_rejected": round(float((d_oth > thr).mean()), 3),
+                  "unrelated_photos_rejected": round(float((d_un > thr).mean()), 3)}
+    metrics["novelty_check"] = nov
     metrics["versions"] = {"scikit-learn": sklearn.__version__, "numpy": np.__version__}
     metrics["warnings"] = ["Small web-photo dataset; accuracy on real phone photos is unmeasured.",
                            "Photo background differs between A and C (shortcut risk): see auc_border_only_shortcut_check.",
                            "B = intermediate band (neither clearly A nor clearly C); no real B photos were available."]
     os.makedirs(models_dir, exist_ok=True)
-    joblib.dump({"model": model, "gate": gate, "lo": lo, "hi": hi, "crops": CROPS}, os.path.join(models_dir, MODEL_FILE), compress=3)
+    joblib.dump({"model": model, "gate": gate, "lo": lo, "hi": hi, "crops": CROPS, "profiles": profiles}, os.path.join(models_dir, MODEL_FILE), compress=3)
     json.dump(metrics, open(os.path.join(models_dir, METRICS_FILE), "w"), indent=2)
     return metrics
 
@@ -211,15 +250,21 @@ class CropGrader:
             raise RuntimeError(f"crop grader trained on scikit-learn {v}, running {sklearn.__version__}")
         d = joblib.load(path)
         self.model, self.gate, self.lo, self.hi = d["model"], d["gate"], d["lo"], d["hi"]
+        self.profiles = d.get("profiles", {})
 
     def supports(self, crop):
         return crop in CROPS
 
     def grade(self, img, crop):
-        V = views_for(_img(img))[:3]
+        im = _img(img)
+        blank = float(np.array(im.convert("L"), float).std()) / 255 < 0.04        # plain/empty photo, nothing to grade
+        V = views_for(im)[:3]
         gp = self.gate.predict_proba(V).mean(0)
         gi = int(np.argmax(gp))
         wrong = CROPS[gi] != crop and float(gp[gi]) >= 0.70
+        pf = self.profiles.get(crop)
+        unknown = bool(pf and float(np.median(pf[0].dist(V))) > pf[1])      # does not look like this crop at all
+        wrong = wrong or unknown or blank
         pA = float(self.model.predict_proba(np.hstack([V, _onehot(crop, 3)]))[:, 1].mean())
         g = "C" if wrong else _grade(pA, self.lo, self.hi)
         b = max(0.0, 1 - abs(2 * pA - 1))
@@ -227,4 +272,4 @@ class CropGrader:
         tot = sum(raw.values()) or 1.0
         probs = {k: round(v / tot, 3) for k, v in raw.items()}
         return {"grade": g, "pA": round(pA, 3), "probabilities": probs, "confidence": probs[g] if not wrong else round(float(gp[gi]), 3),
-                "wrong_crop": CROPS[gi] if wrong else None}
+                "wrong_crop": (CROPS[gi] if CROPS[gi] != crop else "other") if wrong else None}

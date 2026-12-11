@@ -558,6 +558,12 @@ async def health():
         "db_ping": ok,
         "forecaster": fc_metrics,
         "grader": gr_metrics,
+        "crop_grader": {
+            "loaded": bool(gr and getattr(gr, "crop_grader", None)),
+            "error": getattr(gr, "crop_grader_error", None) if gr else None,
+            "crops": ["tomato", "potato", "brinjal"],
+            "data_source": (gr.crop_grader.metrics.get("data_source") if gr and getattr(gr, "crop_grader", None) else None),
+        },
         "warnings": {
             "forecaster": fc_metrics.get("warning"),
             "grader": gr_metrics.get("warning")

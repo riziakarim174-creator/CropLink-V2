@@ -4,11 +4,12 @@ A photo is graded by an A-vs-C classifier on hand-crafted colour/defect/texture 
 A crop gate rejects photos that look like another crop. sklearn + numpy only (fits Render free tier)."""
 import io
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageEnhance
 from scipy import ndimage as ndi
 
 SIZE = 160
 CROPS = ("tomato", "potato", "brinjal")
+LABELS = CROPS + ("other",)
 VIEWS = {"c90": (0.90, 0, 0), "c70": (0.70, 0, 0), "c50": (0.50, 0, 0)}   # centred crops used at inference (TTA)
 
 
@@ -73,15 +74,29 @@ def feats(m, R, nofoliage=False):
     return np.array(f, float)
 
 
+def _jitter(im, rng):
+    """Phone-camera variation: brightness, contrast, colour saturation and white balance."""
+    im = ImageEnhance.Brightness(im).enhance(rng.uniform(0.65, 1.35))
+    im = ImageEnhance.Contrast(im).enhance(rng.uniform(0.75, 1.30))
+    im = ImageEnhance.Color(im).enhance(rng.uniform(0.7, 1.3))
+    a = np.array(im, float) * rng.uniform(0.9, 1.1, 3)
+    return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
+
+
 def views_for(im, train=False, rng=None, nofoliage=False):
     """Feature vectors for several centred crops (and, for training, random crops)."""
     m = _maps(im)
     specs = [(0.9, 0, 0), (0.7, 0, 0), (0.5, 0, 0)]
+    extra = []
     if train:
         rng = rng or np.random.default_rng(0)
         for _ in range(3):
+            mj = _maps(_jitter(im, rng))
+            extra.append(feats(mj, _region(mj, 0.7), nofoliage))
+        rng = rng or np.random.default_rng(0)
+        for _ in range(3):
             specs.append((float(rng.uniform(0.55, 0.95)), float(rng.uniform(-.08, .08)), float(rng.uniform(-.08, .08))))
-    return np.vstack([feats(m, _region(m, *sp), nofoliage) for sp in specs])
+    return np.vstack([feats(m, _region(m, *sp), nofoliage) for sp in specs] + extra)
 
 
 def border_features(im):
@@ -97,6 +112,7 @@ import json
 import os
 import joblib
 import sklearn
+from PIL import ImageDraw
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
@@ -106,41 +122,53 @@ from sklearn.preprocessing import StandardScaler
 
 MODEL_FILE = "crop_grader.joblib"
 METRICS_FILE = "crop_grader_metrics.json"
-
-
-class Profile:
-    """'Does this photo look like THIS crop at all?' - Mahalanobis distance to the crop's training photos."""
-    def __init__(self, nc=8):
-        self.nc = nc
-
-    def fit(self, X):
-        from sklearn.covariance import LedoitWolf
-        from sklearn.decomposition import PCA
-        self.sc = StandardScaler().fit(X)
-        Z = self.sc.transform(X)
-        self.pca = PCA(min(self.nc, len(X) - 2)).fit(Z)
-        Z = self.pca.transform(Z)
-        self.mu = Z.mean(0)
-        self.P = LedoitWolf().fit(Z).precision_
-        return self
-
-    def dist(self, X):
-        Z = self.pca.transform(self.sc.transform(X)) - self.mu
-        return np.sqrt(np.einsum("ij,jk,ik->i", Z, self.P, Z))
+T_OTHER, T_MISMATCH, T_SEL_LOW = 0.60, 0.60, 0.30   # gate decision thresholds
 
 
 def _onehot(crop, n):
     return np.tile([float(crop == c) for c in CROPS], (n, 1))
 
 
+def _synthetic_negatives(n=90, seed=7):
+    """Plain / blocky / gradient pictures with random coloured shapes: colour alone must not mean 'vegetable'."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for _ in range(n):
+        W = H = 200
+        k = int(rng.integers(0, 3))
+        if k == 0:
+            bg = np.full((H, W, 3), rng.integers(0, 256, 3), float)
+        elif k == 1:
+            a, b = rng.integers(0, 256, 3), rng.integers(0, 256, 3)
+            t = np.linspace(0, 1, W)[None, :, None]
+            bg = (a * (1 - t) + b * t) * np.ones((H, 1, 1))
+        else:
+            bg = np.kron(rng.integers(0, 256, (H // 8, W // 8, 3)), np.ones((8, 8, 1)))
+        im = Image.fromarray(np.clip(bg, 0, 255).astype("uint8"))
+        d = ImageDraw.Draw(im)
+        for _ in range(int(rng.integers(0, 5))):
+            col = tuple(int(x) for x in rng.integers(0, 256, 3))
+            x0, y0 = (int(v) for v in rng.integers(0, 120, 2))
+            w, h = (int(v) for v in rng.integers(30, 110, 2))
+            (d.ellipse if rng.random() < 0.6 else d.rectangle)([x0, y0, x0 + w, y0 + h], fill=col)
+        out.append(im)
+    return out
+
+
 def _collect(data_dir):
     rows, k = [], 0
+    def add(crop, grade, im, real=True):
+        nonlocal k
+        rows.append(dict(crop=crop, grade=grade, id=k, real=real, V=views_for(im, True, np.random.default_rng(k)), B=border_features(im)))
+        k += 1
     for crop in CROPS:
         for g in ("A", "C", "_review"):
             for f in sorted(glob.glob(f"{data_dir}/{crop}/{g}/*.jpg")):
-                im = _img(f)
-                rows.append(dict(crop=crop, grade=g, id=k, V=views_for(im, True, np.random.default_rng(k)), B=border_features(im)))
-                k += 1
+                add(crop, g, _img(f))
+    for f in sorted(glob.glob(f"{data_dir}/other/*.jpg")):
+        add("other", "other", _img(f))
+    for im in _synthetic_negatives():
+        add("other", "other", im, real=False)
     return rows
 
 
@@ -155,8 +183,7 @@ def _fit_grader(rows):
 
 
 def _score(model, r):
-    X = np.hstack([r["V"][:3], _onehot(r["crop"], 3)])
-    return float(model.predict_proba(X)[:, 1].mean())
+    return float(model.predict_proba(np.hstack([r["V"][:3], _onehot(r["crop"], 3)]))[:, 1].mean())
 
 
 def _bands(oof, y):
@@ -169,41 +196,71 @@ def _grade(p, lo, hi):
     return "A" if p >= hi else ("C" if p <= lo else "B")
 
 
+def _gate_make():
+    return RandomForestClassifier(400, min_samples_leaf=2, class_weight="balanced_subsample", random_state=0, n_jobs=-1)
+
+
+def _gate_fit(rows):
+    X = np.vstack([r["V"] for r in rows])
+    y = np.concatenate([[LABELS.index(r["crop"])] * len(r["V"]) for r in rows])
+    return _gate_make().fit(X, y)
+
+
+def decide(p, sel):
+    """p = [tomato, potato, brinjal, other] probabilities. -> (status, detected_crop)"""
+    si = CROPS.index(sel)
+    if p[3] >= T_OTHER:
+        return "unknown_object", None
+    pm, im = max((p[i], i) for i in range(3) if i != si)
+    if pm >= T_MISMATCH and p[si] < T_SEL_LOW:
+        return "crop_mismatch", CROPS[im]
+    return "ok", None
+
+
 def train(data_dir="data/images", models_dir="models", reps=3):
     rows = _collect(data_dir)
     ac = [r for r in rows if r["grade"] in ("A", "C")]
     y = np.array([1 if r["grade"] == "A" else 0 for r in ac])
     oof = np.zeros(len(ac))
-    for rep in range(reps):                                   # out-of-fold scores (honest estimate)
+    for rep in range(reps):                                   # out-of-fold scores (photos the model has not seen)
         for tr, te in StratifiedKFold(5, shuffle=True, random_state=rep).split(np.zeros(len(y)), y):
             m = _fit_grader([ac[i] for i in tr])
             for i in te:
                 oof[i] += _score(m, ac[i]) / reps
     lo, hi = _bands(oof, y)
-    metrics = {"data_source": "web_photos_small", "trained_on": {c: {g: sum(1 for r in rows if r["crop"] == c and r["grade"] == g) for g in ("A", "C", "_review")} for c in CROPS},
+    metrics = {"data_source": "web_photos_small",
+               "trained_on": {**{c: {g: sum(1 for r in rows if r["crop"] == c and r["grade"] == g) for g in ("A", "C", "_review")} for c in CROPS},
+                              "other_real": sum(1 for r in rows if r["crop"] == "other" and r["real"]),
+                              "other_synthetic": sum(1 for r in rows if r["crop"] == "other" and not r["real"])},
                "thresholds": {"C_if_pA_le": round(lo, 3), "A_if_pA_ge": round(hi, 3)}, "per_crop": {}}
     for c in CROPS:
         ix = [i for i, r in enumerate(ac) if r["crop"] == c]
         conf = {"A": {"A": 0, "B": 0, "C": 0}, "C": {"A": 0, "B": 0, "C": 0}}
         for i in ix:
             conf[ac[i]["grade"]][_grade(oof[i], lo, hi)] += 1
-        # shortcut check: can the image BORDER alone separate A from C?
-        Xb = np.vstack([ac[i]["B"] for i in ix]); yb = y[ix]; pb = np.zeros(len(ix))
+        Xb = np.vstack([ac[i]["B"] for i in ix]); yb = y[ix]; pb = np.zeros(len(ix))      # background-shortcut check
         for tr, te in StratifiedKFold(5, shuffle=True, random_state=0).split(Xb, yb):
             pb[te] = make_pipeline(StandardScaler(), LogisticRegression(C=0.3, class_weight="balanced", max_iter=3000)).fit(Xb[tr], yb[tr]).predict_proba(Xb[te])[:, 1]
         metrics["per_crop"][c] = {"auc_A_vs_C": round(float(roc_auc_score(y[ix], oof[ix])), 3),
                                   "auc_border_only_shortcut_check": round(float(roc_auc_score(yb, pb)), 3), "confusion_true_vs_predicted": conf}
-    # crop gate (is this photo the requested crop?)
-    gr = [r for r in rows]
-    Xg = np.vstack([r["V"] for r in gr]); yg = np.concatenate([[CROPS.index(r["crop"])] * len(r["V"]) for r in gr])
-    gate_make = lambda: make_pipeline(StandardScaler(), LogisticRegression(C=0.5, max_iter=4000))
-    ok = []
-    ids = np.arange(len(gr)); yi = np.array([CROPS.index(r["crop"]) for r in gr])
-    for tr, te in StratifiedKFold(5, shuffle=True, random_state=0).split(ids, yi):
-        g = gate_make().fit(np.vstack([gr[i]["V"] for i in tr]), np.concatenate([[yi[i]] * len(gr[i]["V"]) for i in tr]))
-        ok += [int(np.argmax(g.predict_proba(gr[i]["V"][:3]).mean(0)) == yi[i]) for i in te]
-    metrics["crop_gate_accuracy_cv"] = round(float(np.mean(ok)), 3)
-    gate = gate_make().fit(Xg, yg)
+    # ---- gate: which of the 3 crops (or 'other') is in the photo? out-of-fold probabilities
+    lab = np.array([LABELS.index(r["crop"]) for r in rows])
+    P = np.zeros((len(rows), 4))
+    for tr, te in StratifiedKFold(5, shuffle=True, random_state=0).split(np.zeros(len(rows)), lab):
+        g = _gate_fit([rows[i] for i in tr])
+        for i in te:
+            P[i] = g.predict_proba(rows[i]["V"][:3]).mean(0)
+    gm = {}
+    for c in CROPS:
+        own = [i for i, r in enumerate(rows) if r["crop"] == c]
+        ok = np.mean([decide(P[i], c)[0] == "ok" for i in own])
+        wrong_rej = np.mean([decide(P[i], c)[0] != "ok" for i, r in enumerate(rows) if r["crop"] in CROPS and r["crop"] != c])
+        oth_real = np.mean([decide(P[i], c)[0] != "ok" for i, r in enumerate(rows) if r["crop"] == "other" and r["real"]])
+        oth_syn = np.mean([decide(P[i], c)[0] != "ok" for i, r in enumerate(rows) if r["crop"] == "other" and not r["real"]])
+        gm[c] = {"correct_photos_accepted": round(float(ok), 3), "other_crop_photos_rejected": round(float(wrong_rej), 3),
+                 "other_real_photos_rejected": round(float(oth_real), 3), "synthetic_negatives_rejected": round(float(oth_syn), 3)}
+    metrics["gate_cv"] = gm
+    gate = _gate_fit(rows)
     model = _fit_grader(ac)
     rev = [r for r in rows if r["grade"] == "_review"]
     if rev:
@@ -211,30 +268,13 @@ def train(data_dir="data/images", models_dir="models", reps=3):
         for r in rev:
             cnt[_grade(_score(model, r), lo, hi)] += 1
         metrics["tomato_non_red_review_set_predicted"] = cnt
-    profiles, nov = {}, {}
-    from sklearn.datasets import load_sample_images
-    unrelated = [_img(Image.fromarray(a)) for a in load_sample_images().images] + [Image.new("RGB", (200, 200), c) for c in ((245, 245, 245), (230, 200, 40), (40, 40, 40))]
-    Vun = np.vstack([views_for(im)[:3] for im in unrelated])
-    for c in CROPS:
-        own = [r for r in rows if r["crop"] == c and r["grade"] in ("A", "C")]
-        oth = [r for r in rows if r["crop"] != c]
-        oof_d = []
-        for tr, te in StratifiedKFold(5, shuffle=True, random_state=0).split(np.zeros(len(own)), [r["grade"] for r in own]):
-            pf = Profile().fit(np.vstack([own[i]["V"] for i in tr]))
-            oof_d += list(pf.dist(np.vstack([own[i]["V"][:3] for i in te])))
-        thr = float(np.percentile(oof_d, 95))                         # ~95% of unseen own-crop photos pass
-        pf = Profile().fit(np.vstack([r["V"] for r in own]))
-        d_oth = pf.dist(np.vstack([r["V"][:3] for r in oth])); d_un = pf.dist(Vun)
-        profiles[c] = (pf, thr)
-        nov[c] = {"own_crop_photos_accepted_cv": 0.95, "other_crop_photos_rejected": round(float((d_oth > thr).mean()), 3),
-                  "unrelated_photos_rejected": round(float((d_un > thr).mean()), 3)}
-    metrics["novelty_check"] = nov
     metrics["versions"] = {"scikit-learn": sklearn.__version__, "numpy": np.__version__}
     metrics["warnings"] = ["Small web-photo dataset; accuracy on real phone photos is unmeasured.",
                            "Photo background differs between A and C (shortcut risk): see auc_border_only_shortcut_check.",
-                           "B = intermediate band (neither clearly A nor clearly C); no real B photos were available."]
+                           "B = intermediate band (neither clearly A nor clearly C); no real B photos were available.",
+                           "'Other' class has few real photos (no real onion/banana/cucumber etc.), so unknown objects can still be missed."]
     os.makedirs(models_dir, exist_ok=True)
-    joblib.dump({"model": model, "gate": gate, "lo": lo, "hi": hi, "crops": CROPS, "profiles": profiles}, os.path.join(models_dir, MODEL_FILE), compress=3)
+    joblib.dump({"model": model, "gate": gate, "lo": lo, "hi": hi, "crops": CROPS}, os.path.join(models_dir, MODEL_FILE), compress=3)
     json.dump(metrics, open(os.path.join(models_dir, METRICS_FILE), "w"), indent=2)
     return metrics
 
@@ -250,32 +290,22 @@ class CropGrader:
             raise RuntimeError(f"crop grader trained on scikit-learn {v}, running {sklearn.__version__}")
         d = joblib.load(path)
         self.model, self.gate, self.lo, self.hi = d["model"], d["gate"], d["lo"], d["hi"]
-        self.profiles = d.get("profiles", {})
 
     def supports(self, crop):
         return crop in CROPS
 
-    def _unknown(self, crop, V):
-        pf = self.profiles.get(crop)
-        return bool(pf and float(np.median(pf[0].dist(V))) > pf[1])      # does not look like this crop at all
-
     def grade(self, img, crop):
-        """status: ok | crop_mismatch (photo is another known crop -> graded as that crop) | unknown_object (-> C)."""
+        """status: ok (graded) | crop_mismatch (photo is another of the 3 crops) | unknown_object. Only 'ok' carries a grade."""
         im = _img(img)
         V = views_for(im)[:3]
-        blank = float(np.array(im.convert("L"), float).std()) / 255 < 0.04        # plain/empty photo, nothing to grade
-        gp = self.gate.predict_proba(V).mean(0)
-        gi = int(np.argmax(gp))
-        detected, status, used = CROPS[gi], "ok", crop
-        if detected != crop and float(gp[gi]) >= 0.70:
-            status, used = "crop_mismatch", detected
-        if blank or self._unknown(used, V):
-            return {"grade": "C", "confidence": 0.0, "probabilities": {"A": 0.0, "B": 0.0, "C": 1.0}, "crop": crop,
-                    "status": "unknown_object", "detected_crop": None}
-        pA = float(self.model.predict_proba(np.hstack([V, _onehot(used, 3)]))[:, 1].mean())
+        blank = float(np.array(im.convert("L"), float).std()) / 255 < 0.04        # plain/empty photo
+        p = self.gate.predict_proba(V).mean(0)
+        status, detected = ("unknown_object", None) if blank else decide(p, crop)
+        if status != "ok":
+            return {"grade": None, "confidence": None, "probabilities": None, "crop": crop, "status": status, "detected_crop": detected}
+        pA = float(self.model.predict_proba(np.hstack([V, _onehot(crop, 3)]))[:, 1].mean())
         g = _grade(pA, self.lo, self.hi)
         raw = {"A": pA, "B": max(0.0, 1 - abs(2 * pA - 1)), "C": 1 - pA}
         tot = sum(raw.values()) or 1.0
         probs = {k: round(v / tot, 3) for k, v in raw.items()}
-        return {"grade": g, "confidence": probs[g], "probabilities": probs, "crop": used, "status": status,
-                "detected_crop": detected if float(gp[gi]) >= 0.70 else None}
+        return {"grade": g, "confidence": probs[g], "probabilities": probs, "crop": crop, "status": "ok", "detected_crop": None}

@@ -15,7 +15,9 @@
       "A": 55,
       "C": 15,
       "_review": 0
-    }
+    },
+    "other_real": 30,
+    "other_synthetic": 90
   },
   "thresholds": {
     "C_if_pA_le": 0.4,
@@ -23,28 +25,28 @@
   },
   "per_crop": {
     "tomato": {
-      "auc_A_vs_C": 0.946,
+      "auc_A_vs_C": 0.951,
       "auc_border_only_shortcut_check": 0.966,
       "confusion_true_vs_predicted": {
         "A": {
-          "A": 17,
-          "B": 10,
-          "C": 0
+          "A": 18,
+          "B": 8,
+          "C": 1
         },
         "C": {
-          "A": 2,
-          "B": 9,
-          "C": 17
+          "A": 1,
+          "B": 8,
+          "C": 19
         }
       }
     },
     "potato": {
-      "auc_A_vs_C": 0.818,
+      "auc_A_vs_C": 0.866,
       "auc_border_only_shortcut_check": 0.66,
       "confusion_true_vs_predicted": {
         "A": {
-          "A": 15,
-          "B": 26,
+          "A": 12,
+          "B": 29,
           "C": 0
         },
         "C": {
@@ -55,44 +57,46 @@
       }
     },
     "brinjal": {
-      "auc_A_vs_C": 0.845,
+      "auc_A_vs_C": 0.862,
       "auc_border_only_shortcut_check": 0.692,
       "confusion_true_vs_predicted": {
         "A": {
-          "A": 42,
-          "B": 9,
+          "A": 39,
+          "B": 12,
           "C": 4
         },
         "C": {
-          "A": 2,
-          "B": 6,
+          "A": 3,
+          "B": 5,
           "C": 7
         }
       }
     }
   },
-  "crop_gate_accuracy_cv": 0.935,
-  "tomato_non_red_review_set_predicted": {
-    "A": 2,
-    "B": 10,
-    "C": 1
-  },
-  "novelty_check": {
+  "gate_cv": {
     "tomato": {
-      "own_crop_photos_accepted_cv": 0.95,
-      "other_crop_photos_rejected": 0.56,
-      "unrelated_photos_rejected": 1.0
+      "correct_photos_accepted": 0.985,
+      "other_crop_photos_rejected": 0.847,
+      "other_real_photos_rejected": 0.6,
+      "synthetic_negatives_rejected": 1.0
     },
     "potato": {
-      "own_crop_photos_accepted_cv": 0.95,
-      "other_crop_photos_rejected": 0.621,
-      "unrelated_photos_rejected": 0.2
+      "correct_photos_accepted": 0.984,
+      "other_crop_photos_rejected": 0.841,
+      "other_real_photos_rejected": 0.433,
+      "synthetic_negatives_rejected": 1.0
     },
     "brinjal": {
-      "own_crop_photos_accepted_cv": 0.95,
-      "other_crop_photos_rejected": 0.718,
-      "unrelated_photos_rejected": 0.933
+      "correct_photos_accepted": 1.0,
+      "other_crop_photos_rejected": 0.798,
+      "other_real_photos_rejected": 0.6,
+      "synthetic_negatives_rejected": 1.0
     }
+  },
+  "tomato_non_red_review_set_predicted": {
+    "A": 2,
+    "B": 8,
+    "C": 3
   },
   "versions": {
     "scikit-learn": "1.9.1",
@@ -101,6 +105,7 @@
   "warnings": [
     "Small web-photo dataset; accuracy on real phone photos is unmeasured.",
     "Photo background differs between A and C (shortcut risk): see auc_border_only_shortcut_check.",
-    "B = intermediate band (neither clearly A nor clearly C); no real B photos were available."
+    "B = intermediate band (neither clearly A nor clearly C); no real B photos were available.",
+    "'Other' class has few real photos (no real onion/banana/cucumber etc.), so unknown objects can still be missed."
   ]
 }

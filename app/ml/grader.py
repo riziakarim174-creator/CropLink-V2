@@ -19,7 +19,7 @@ ImageFile.LOAD_TRUNCATED_IMAGES = False
 Image.MAX_IMAGE_PIXELS = 10_000_000  # Safe cap (10 MP) to prevent decompression bombs
 
 from ..config import settings
-from ..i18n import t
+from ..i18n import t, current_lang
 from .crop_grader import CropGrader
 
 GRADES = ["A", "B", "C"]
@@ -226,6 +226,14 @@ def train(n_per_class=1000, seed=11):
     return metrics
 
 
+_NAMES = {"tomato": ("টমেটো", "Tomato"), "potato": ("আলু", "Potato"), "brinjal": ("বেগুন", "Brinjal")}
+
+
+def _nm(c):
+    n = _NAMES.get(c)
+    return (n[0] if current_lang() == "bn" else n[1]) if n else str(c)
+
+
 class Grader:
     def __init__(self):
         model_path = os.path.join(settings.MODELS_DIR, "grader.joblib")
@@ -251,22 +259,23 @@ class Grader:
         cg = self.crop_grader
         if cg is not None and cg.supports(crop):
             r = cg.grade(img, crop)
+            ok = r["status"] == "ok"
             if r["status"] == "crop_mismatch":
-                issues.append(t("grade.crop_mismatch"))
+                issues.append(t("grade.crop_mismatch", sel=_nm(crop), det=_nm(r["detected_crop"])))
             elif r["status"] == "unknown_object":
-                issues.append(t("grade.wrong_crop"))
+                issues.append(t("grade.wrong_crop", sel=_nm(crop)))
             return {
-                "crop": r["crop"],
+                "crop": crop,
                 "selected_crop": crop,
                 "crop_status": r["status"],
                 "detected_crop": r["detected_crop"],
-                "grade": r["grade"],
+                "grade": r["grade"],                       # None unless the photo really shows the selected crop
                 "confidence": r["confidence"],
                 "probabilities": r["probabilities"],
                 "visible_defect_pct": compute_defect_pct(img),
-                "needs_manual_review": r["status"] != "ok" or r["confidence"] < 0.5 or bool(issues),
+                "needs_manual_review": (not ok) or r["confidence"] < 0.5 or bool(issues),
                 "image_issues": issues,
-                "model_note": t("grade.note_crop"),
+                "model_note": t("grade.note_crop") if ok else None,
                 "model_data_source": cg.metrics.get("data_source", "web_photos_small"),
             }
         f = np.array([image_features(img)])

@@ -64,9 +64,7 @@ export default function GradingScreen() {
   const CROPS_LIST = [
     { id: 'tomato', labelBn: 'টমেটো', labelEn: 'Tomato', icon: 'nutrition-outline' },
     { id: 'potato', labelBn: 'আলু', labelEn: 'Potato', icon: 'cube-outline' },
-    { id: 'onion', labelBn: 'পেঁয়াজ', labelEn: 'Onion', icon: 'leaf-outline' },
-    { id: 'chili', labelBn: 'কাঁচামরিচ', labelEn: 'Chili', icon: 'flame-outline' },
-    { id: 'brinjal', labelBn: 'বেগুন', labelEn: 'Eggplant', icon: 'color-filter-outline' },
+    { id: 'brinjal', labelBn: 'বেগুন', labelEn: 'Brinjal', icon: 'color-filter-outline' },
   ];
 
   const pickImage = async (useCamera = false) => {
@@ -162,7 +160,15 @@ export default function GradingScreen() {
         res = await api.gradePhotoOnly(asset.uri, selectedCrop);
       }
       if (res) {
-        setGradeResult({ ...res, crop: res.crop || selectedCrop });
+        if (!res || !res.grade) {
+          // photo is not the selected crop (or not a vegetable we know): show only the message, no grade
+          const msg = (res && res.image_issues && res.image_issues[0])
+            || (lang === 'bn' ? 'এই ছবি থেকে গ্রেড দেওয়া যায়নি।' : 'Could not grade this photo.');
+          setGradeResult(null);
+          Alert.alert(lang === 'bn' ? 'গ্রেড দেওয়া যায়নি' : 'Cannot grade', msg);
+        } else {
+          setGradeResult({ ...res, crop: res.crop || selectedCrop });
+        }
       }
     } catch (err) {
       const errMsg = err.message || (lang === 'bn' ? 'ছবি বিশ্লেষণ করা সম্ভব হয়নি।' : 'Failed to analyze photo.');

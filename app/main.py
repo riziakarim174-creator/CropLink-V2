@@ -1548,9 +1548,8 @@ async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str
     except ImageDecodeError:
         raise HTTPException(422, t("err.img_bad"))
 
-    if grading.get("crop_status") == "unknown_object":   # nothing gradable in the photo: no passport (app falls back to plain grading)
+    if grading.get("crop_status") in ("unknown_object", "crop_mismatch"):   # not the selected crop: no grade, no passport
         raise HTTPException(422, (grading.get("image_issues") or [t("err.img_bad")])[0])
-    crop = grading.get("crop", crop)
     loc = {"lat": lat, "lon": lon} if lat is not None and lon is not None else district
     clean_harvest_date = _validate_iso_date(harvest_date) if harvest_date else dhaka_today().isoformat()
     doc = {"id": new_id("batch"), "farmer_id": fid, "crop": crop, "quantity_kg": quantity_kg, "location": loc,

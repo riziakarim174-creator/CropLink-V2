@@ -52,7 +52,7 @@ function VisualQrMatrix({ seedText = 'croplink-batch' }) {
 
 export default function GradingScreen() {
   const { t, lang, user } = useAuth();
-  const [selectedCrop, setSelectedCrop] = useState('tomato');
+  const [selectedCrop, setSelectedCrop] = useState('auto');
   const [quantityKg, setQuantityKg] = useState('400');
   const [imageUri, setImageUri] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -225,29 +225,13 @@ export default function GradingScreen() {
         <Text style={styles.subtitle}>{t.gradingSubtitle}</Text>
       </View>
 
-      {/* Crop Selector Chips */}
+      {/* Crop is detected automatically (tomato / potato / brinjal) */}
       <View style={styles.cropSelectorBox}>
         <Text style={styles.selectorLabel}>
-          {lang === 'bn' ? 'ফসলের ধরন নির্বাচন করুন:' : 'Select Produce Type:'}
+          {lang === 'bn'
+            ? 'ফসল স্বয়ংক্রিয়ভাবে শনাক্ত হবে (শুধু আলু, টমেটো ও বেগুন)'
+            : 'The crop is detected automatically (potato, tomato and brinjal only)'}
         </Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
-          {CROPS_LIST.map((c) => {
-            const active = selectedCrop === c.id;
-            return (
-              <TouchableOpacity
-                key={c.id}
-                style={[styles.cropChip, active && styles.cropChipActive]}
-                onPress={() => setSelectedCrop(c.id)}
-                activeOpacity={0.7}
-              >
-                <Ionicons name={c.icon} size={15} color={active ? '#06121E' : COLORS.textSecondary} />
-                <Text style={[styles.cropChipText, active && styles.cropChipTextActive]}>
-                  {lang === 'bn' ? c.labelBn : c.labelEn}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
       </View>
 
       {/* Batch Quantity Input */}

@@ -257,16 +257,20 @@ class Grader:
     def grade_bytes(self, data: bytes, crop: Optional[str] = "tomato"):
         img, issues = safe_open_image(data, return_issues=True)
         cg = self.crop_grader
-        if cg is not None and cg.supports(crop):
-            r = cg.grade(img, crop)
+        auto = crop in (None, "", "auto")
+        if auto and cg is None:
+            crop = "tomato"          # crop model unavailable: generic fallback
+            auto = False
+        if cg is not None and (auto or cg.supports(crop)):
+            r = cg.grade_auto(img) if auto else cg.grade(img, crop)
             ok = r["status"] == "ok"
             if r["status"] == "crop_mismatch":
                 issues.append(t("grade.crop_mismatch", sel=_nm(crop), det=_nm(r["detected_crop"])))
             elif r["status"] == "unknown_object":
-                issues.append(t("grade.wrong_crop", sel=_nm(crop)))
+                issues.append(t("grade.unknown_any") if auto else t("grade.wrong_crop", sel=_nm(crop)))
             return {
-                "crop": crop,
-                "selected_crop": crop,
+                "crop": r["crop"],
+                "selected_crop": None if auto else crop,
                 "crop_status": r["status"],
                 "detected_crop": r["detected_crop"],
                 "grade": r["grade"],                       # None unless the photo really shows the selected crop

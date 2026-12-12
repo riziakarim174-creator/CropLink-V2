@@ -91,6 +91,7 @@ C = {
                    "en": "Weather data is unavailable; assuming the default 30°C."},
     "grade.wrong_crop": {"bn": "ছবিতে {sel} শনাক্ত করা যায়নি, তাই গ্রেড দেওয়া হয়নি। শুধু টমেটো, আলু বা বেগুনের পরিষ্কার ছবি দিন।", "en": "No {sel} was detected in the photo, so no grade was given. Please upload a clear photo of tomato, potato or brinjal."},
     "grade.crop_mismatch": {"bn": "আপনি {sel} নির্বাচন করেছেন, কিন্তু ছবিটি {det}-এর মতো মনে হচ্ছে। তাই গ্রেড দেওয়া হয়নি। সঠিক ফসল নির্বাচন করে আবার ছবি দিন।", "en": "You selected {sel}, but the photo looks like {det}, so no grade was given. Select the correct crop and try again."},
+    "grade.unknown_any": {"bn": "ছবিটি চেনা যায়নি। এই সিস্টেম এখন শুধু আলু, টমেটো ও বেগুন চিনতে পারে। এই তিনটির যেকোনো একটির পরিষ্কার ছবি দিন।", "en": "Could not recognise the photo. The system currently recognises only potato, tomato and brinjal. Please upload a clear photo of one of these."},
     "grade.note_crop": {"bn": "এআই গ্রেড (বেটা): ছোট ডেটাসেটে প্রশিক্ষিত। B মানে A ও C-এর মাঝামাঝি। বিক্রির আগে নিজে যাচাই করুন।", "en": "AI grade (beta), trained on a small dataset. B means between A and C. Please confirm before selling."},
     "grade.note": {"bn": "এটি প্রস্তাবিত গ্রেড, চূড়ান্ত নয়। আস্থা কম হলে হাতে-কলমে যাচাই করুন।",
                    "en": "This is a suggested grade, not final. If confidence is low, check it manually."},

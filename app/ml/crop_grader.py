@@ -217,6 +217,17 @@ def decide(p, sel):
     return "ok", None
 
 
+T_CROP_MIN = 0.50   # best crop must reach this probability, otherwise the photo is "not recognised"
+
+
+def decide_auto(p):
+    """p = [tomato, potato, brinjal, other] -> detected crop name, or None when nothing recognisable is in the photo."""
+    if p[3] >= T_OTHER:
+        return None
+    i = int(np.argmax(p[:3]))
+    return CROPS[i] if p[i] >= T_CROP_MIN else None
+
+
 def train(data_dir="data/images", models_dir="models", reps=3):
     rows = _collect(data_dir)
     ac = [r for r in rows if r["grade"] in ("A", "C")]
@@ -260,6 +271,17 @@ def train(data_dir="data/images", models_dir="models", reps=3):
         gm[c] = {"correct_photos_accepted": round(float(ok), 3), "other_crop_photos_rejected": round(float(wrong_rej), 3),
                  "other_real_photos_rejected": round(float(oth_real), 3), "synthetic_negatives_rejected": round(float(oth_syn), 3)}
     metrics["gate_cv"] = gm
+    am = {}
+    for c in CROPS:
+        own = [i for i, r in enumerate(rows) if r["crop"] == c]
+        det = [decide_auto(P[i]) for i in own]
+        am[c] = {"detected_correctly": round(float(np.mean([d == c for d in det])), 3),
+                 "detected_as_other_crop": round(float(np.mean([d is not None and d != c for d in det])), 3),
+                 "not_recognised": round(float(np.mean([d is None for d in det])), 3)}
+    for name, real in (("other_real_photos", True), ("synthetic_negatives", False)):
+        ix = [i for i, r in enumerate(rows) if r["crop"] == "other" and r["real"] == real]
+        am[name] = {"correctly_not_recognised": round(float(np.mean([decide_auto(P[i]) is None for i in ix])), 3)}
+    metrics["auto_detect_cv"] = am
     gate = _gate_fit(rows)
     model = _fit_grader(ac)
     rev = [r for r in rows if r["grade"] == "_review"]
@@ -294,18 +316,34 @@ class CropGrader:
     def supports(self, crop):
         return crop in CROPS
 
-    def grade(self, img, crop):
-        """status: ok (graded) | crop_mismatch (photo is another of the 3 crops) | unknown_object. Only 'ok' carries a grade."""
-        im = _img(img)
-        V = views_for(im)[:3]
-        blank = float(np.array(im.convert("L"), float).std()) / 255 < 0.04        # plain/empty photo
-        p = self.gate.predict_proba(V).mean(0)
-        status, detected = ("unknown_object", None) if blank else decide(p, crop)
-        if status != "ok":
-            return {"grade": None, "confidence": None, "probabilities": None, "crop": crop, "status": status, "detected_crop": detected}
+    def _grade_for(self, V, crop, status="ok", detected=None):
         pA = float(self.model.predict_proba(np.hstack([V, _onehot(crop, 3)]))[:, 1].mean())
         g = _grade(pA, self.lo, self.hi)
         raw = {"A": pA, "B": max(0.0, 1 - abs(2 * pA - 1)), "C": 1 - pA}
         tot = sum(raw.values()) or 1.0
         probs = {k: round(v / tot, 3) for k, v in raw.items()}
-        return {"grade": g, "confidence": probs[g], "probabilities": probs, "crop": crop, "status": "ok", "detected_crop": None}
+        return {"grade": g, "confidence": probs[g], "probabilities": probs, "crop": crop, "status": status, "detected_crop": detected}
+
+    @staticmethod
+    def _blank(im):
+        return float(np.array(im.convert("L"), float).std()) / 255 < 0.04        # plain/empty photo
+
+    def grade_auto(self, img):
+        """Crop is detected from the photo itself (tomato / potato / brinjal). Anything else -> unknown_object, no grade."""
+        im = _img(img)
+        V = views_for(im)[:3]
+        p = self.gate.predict_proba(V).mean(0)
+        crop = None if self._blank(im) else decide_auto(p)
+        if crop is None:
+            return {"grade": None, "confidence": None, "probabilities": None, "crop": None, "status": "unknown_object", "detected_crop": None}
+        return self._grade_for(V, crop, "ok", crop)
+
+    def grade(self, img, crop):
+        """Crop selected by the caller: ok (graded) | crop_mismatch | unknown_object. Only 'ok' carries a grade."""
+        im = _img(img)
+        V = views_for(im)[:3]
+        p = self.gate.predict_proba(V).mean(0)
+        status, detected = ("unknown_object", None) if self._blank(im) else decide(p, crop)
+        if status != "ok":
+            return {"grade": None, "confidence": None, "probabilities": None, "crop": crop, "status": status, "detected_crop": detected}
+        return self._grade_for(V, crop)

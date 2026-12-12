@@ -93,6 +93,29 @@
       "synthetic_negatives_rejected": 1.0
     }
   },
+  "auto_detect_cv": {
+    "tomato": {
+      "detected_correctly": 0.882,
+      "detected_as_other_crop": 0.029,
+      "not_recognised": 0.088
+    },
+    "potato": {
+      "detected_correctly": 0.836,
+      "detected_as_other_crop": 0.016,
+      "not_recognised": 0.148
+    },
+    "brinjal": {
+      "detected_correctly": 0.914,
+      "detected_as_other_crop": 0.014,
+      "not_recognised": 0.071
+    },
+    "other_real_photos": {
+      "correctly_not_recognised": 0.633
+    },
+    "synthetic_negatives": {
+      "correctly_not_recognised": 1.0
+    }
+  },
   "tomato_non_red_review_set_predicted": {
     "A": 2,
     "B": 8,

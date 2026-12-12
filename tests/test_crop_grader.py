@@ -55,3 +55,19 @@ def test_wrong_selected_crop_gives_message_no_grade():
 def test_health_reports_crop_grader(client):
     j = client.get("/health").json()
     assert j["crop_grader"]["loaded"] is True and j["crop_grader"]["error"] is None
+
+
+def test_auto_detect_crop_and_grade():
+    g = Grader()
+    for crop in ("tomato", "potato", "brinjal"):
+        data = photos(crop, n=20)
+        if not data:
+            pytest.skip("training photos not present")
+        res = [g.grade_bytes(d, "auto") for d in data]
+        assert sum(r["crop"] == crop and r["grade"] in ("A", "B", "C") for r in res) >= 0.8 * len(res)
+        assert all(r["selected_crop"] is None for r in res)
+
+
+def test_auto_unknown_photo_gives_message_no_grade():
+    r = Grader().grade_bytes(jpeg((120, 120, 120), bg=(120, 120, 120)), "auto")
+    assert r["grade"] is None and r["crop"] is None and r["crop_status"] == "unknown_object" and r["image_issues"]

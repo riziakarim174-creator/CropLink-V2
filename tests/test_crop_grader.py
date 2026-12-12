@@ -71,3 +71,8 @@ def test_auto_detect_crop_and_grade():
 def test_auto_unknown_photo_gives_message_no_grade():
     r = Grader().grade_bytes(jpeg((120, 120, 120), bg=(120, 120, 120)), "auto")
     assert r["grade"] is None and r["crop"] is None and r["crop_status"] == "unknown_object" and r["image_issues"]
+
+
+def test_version_stamp_visible(client):
+    assert client.get("/").json()["version"].endswith("v3")
+    assert client.get("/health").json()["version"].endswith("v3")

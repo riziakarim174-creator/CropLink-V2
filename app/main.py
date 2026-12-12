@@ -558,7 +558,9 @@ async def health():
         "db_ping": ok,
         "forecaster": fc_metrics,
         "grader": gr_metrics,
+        "version": APP_VERSION,
         "crop_grader": {
+            "mode": "auto-detect: tomato / potato / brinjal; no grade for anything else",
             "loaded": bool(gr and getattr(gr, "crop_grader", None)),
             "error": getattr(gr, "crop_grader_error", None) if gr else None,
             "crops": ["tomato", "potato", "brinjal"],
@@ -572,10 +574,13 @@ async def health():
 
 
 
+APP_VERSION = "2026-12-12-auto-detect-v3"   # shown on / and /health to confirm which build is live
+
+
 @app.api_route("/", methods=["GET", "HEAD"])
 async def root():
     return {"name": "AgriSphere FairMarket API", "status": "running", "docs": "/docs", "health": "/health",
-            "languages": list(i18n.SUPPORTED)}
+            "languages": list(i18n.SUPPORTED), "version": APP_VERSION}
 
 
 @app.get("/meta")
